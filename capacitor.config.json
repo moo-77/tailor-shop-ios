@@ -1,0 +1,6 @@
+{
+  "appId": "com.mleigy.shop",
+  "appName": "محل المليجي",
+  "webDir": "www",
+  "server": { "androidScheme": "https" }
+}
