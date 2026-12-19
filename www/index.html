@@ -81,7 +81,7 @@ nav button.on{background:#e6f4ea;color:var(--green2)}
 .seg button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
 .modal{position:fixed;inset:0;background:#0b1f4a99;z-index:50;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:var(--bg);width:100%;max-width:640px;max-height:92vh;overflow:auto;border-radius:24px 24px 0 0;padding:16px}
-.toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);background:#0b2a63;color:#fff;padding:12px 18px;border-radius:14px;z-index:99;max-width:92%;box-shadow:0 8px 24px #0006;font-weight:700}
+.toast{position:fixed;top:calc(14px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:#0b2a63;color:#fff;padding:12px 18px;border-radius:14px;z-index:99;max-width:92%;box-shadow:0 8px 24px #0006;font-weight:700}
 .calc{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .calc button{padding:16px;border-radius:14px;border:0;font-weight:800;font-size:20px;background:#fff;cursor:pointer}
 .calc button.op{background:#dbe7ff}.calc button.eq{background:var(--green);color:#fff}
@@ -106,6 +106,8 @@ const STAGES=['استلام','مكنة','كفافة','مكوة','جاهز'];
 const STYLES=[['سكة حديد','#0ea5e9'],['عباسي','#f59e0b'],['سوداني','#22c55e'],['تقشيطة','#ec4899'],['قفطان','#8b5cf6'],['اسكندراني','#14b8a6'],['فرد قيطان','#b45309'],['ظعبوط','#e11d48']];
 const MEAS=[['len','الطول'],['sh','الكتف'],['ch','الصدر'],['wa','الوسط (الكرش)'],['sl','طول الكم'],['cuff','فتحة الكم'],['nk','الرقبة'],['hem','الذيل (العرض)']];
 const measLine=m=>MEAS.filter(([k])=>m&&m[k]).map(([k,l])=>l.replace(/ \(.*\)/,'')+' '+m[k]).join(' · ');
+const iname=i=>(i.note||i.style||'جلابية');
+const noteTxt=o=>o.items.map(i=>i.note||i.style).filter(Boolean).join(' | ');
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const iso=d=>d.toLocaleDateString('en-CA');
@@ -155,9 +157,9 @@ function fabricTotal(o){return o.items.reduce((s,i)=>s+(i.fabric==='shop'?num(i.
 function remFabric(o){return Math.max(0,fabricTotal(o)-num(o.fp))}
 function remTail(o){return Math.max(0,o.items.reduce((s,i)=>s+num(i.fee),0)-num(o.adv))}
 const isReady=o=>o.items.every(i=>i.stage===4);
-const daysLeft=o=>diff(today(),o.due);
+const daysLeft=o=>o.due?diff(today(),o.due):9999;
 const openOrders=()=>S.orders.filter(o=>!o.delivered);
-function leftLabel(d){return d<0?`متأخر ${-d} يوم`:d===0?'النهاردة':d===1?'بعد يوم':d===2?'بعد يومين':`بعد ${d} أيام`}
+function leftLabel(d){return d>=9999?'من غير موعد':d<0?`متأخر ${-d} يوم`:d===0?'النهاردة':d===1?'بعد يوم':d===2?'بعد يومين':`بعد ${d} أيام`}
 
 /* ============ التنبيهات ============ */
 function remindMax(){return Math.max(0,...S.settings.remind)}
@@ -207,11 +209,11 @@ function icsEvent(o){
   const L=['BEGIN:VEVENT',`UID:order-${o.no}@mleigy-shop`,'DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+/,''),
    'SEQUENCE:'+Math.floor(Date.now()/1000),'DTSTART:'+st,'DTEND:'+en,
    'SUMMARY:'+icsEsc(`تسليم طلب ${o.no} — ${c.name}`),
-   'DESCRIPTION:'+icsEsc(`${n} جلابية — باقي خياطة ${remTail(o)} ج.م — باقي قماش ${remFabric(o)} ج.م${c.phone?' — '+c.phone:''}`)];
+   'DESCRIPTION:'+icsEsc(`${n} جلابية${noteTxt(o)?' ('+noteTxt(o).slice(0,60)+')':''} — باقي خياطة ${remTail(o)} ج.م — باقي قماش ${remFabric(o)} ج.م${c.phone?' — '+c.phone:''}`)];
   rem.forEach(t=>{L.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEsc(t?`تذكير: طلب ${o.no} (${c.name}) موعد تسليمه ${leftLabel(t)}`:`طلب ${o.no} (${c.name}) موعد تسليمه النهاردة`),'TRIGGER:'+(t?`-P${t}D`:'-PT0S'),'END:VALARM')});
   L.push('END:VEVENT');return L.map(fold).join('\r\n');
 }
-function makeICS(list){return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//mleigy-shop//AR','CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:مواعيد تسليم المحل',...list.map(icsEvent),'END:VCALENDAR'].join('\r\n')+'\r\n'}
+function makeICS(list){list=list.filter(o=>o.due);return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//mleigy-shop//AR','CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:مواعيد تسليم المحل',...list.map(icsEvent),'END:VCALENDAR'].join('\r\n')+'\r\n'}
 async function shareICS(list,name){
   const txt=makeICS(list);
   try{
@@ -220,8 +222,8 @@ async function shareICS(list,name){
   }catch(e){if(e&&e.name==='AbortError')return}
   try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/calendar'}));a.download=name;document.body.appendChild(a);a.click();a.remove();toast('اتنزل ملف التقويم — افتحه واختار إضافة الكل')}catch(e){toast('المتصفح منع التنزيل')}
 }
-function calOrder(no){shareICS([order(no)],`order-${no}.ics`)}
-function calAll(){const l=openOrders();if(!l.length){toast('مفيش طلبات مفتوحة');return}shareICS(l,'orders.ics')}
+function calOrder(no){if(!order(no).due){toast('الطلب ده من غير موعد تسليم — حدد موعد الأول من تغيير الموعد');return}shareICS([order(no)],`order-${no}.ics`)}
+function calAll(){const l=openOrders().filter(o=>o.due);if(!l.length){toast('مفيش طلبات مفتوحة');return}shareICS(l,'orders.ics')}
 function calPrompt(no){modal(`<h2>اتحفظ طلب ${no} ✅</h2><div class="sub" style="margin-bottom:12px">ضيف تذكيراته لتقويم الأيفون عشان تجيلك كإشعار من الجهاز قبل التسليم بـ ${[...S.settings.remind].sort((a,b)=>b-a).join(' و ')} يوم، حتى لو التطبيق مقفول.</div><div class="row"><button class="btn" onclick="calOrder(${no})">📅 أضف للتقويم</button><button class="btn ghost" onclick="closeModal()">بعدين</button></div>`)}
 function iosCard(){return `<div class="card" style="border:2px solid #3b82f6"><b>📅 تذكيرات الأيفون</b><div class="sub">بعد ما تحفظ أي طلب دوس "أضف للتقويم"، وهيوصلك إشعار من الجهاز قبل التسليم بـ ${[...S.settings.remind].sort((a,b)=>b-a).join(' و ')} يوم حتى والتطبيق مقفول.</div><button class="btn sm" style="margin-top:8px" onclick="calAll()">إضافة كل الطلبات المفتوحة</button></div>`}
 const LN=()=>window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform()&&window.Capacitor.Plugins&&window.Capacitor.Plugins.LocalNotifications;
@@ -235,6 +237,7 @@ async function scheduleNative(){
     if(pend.notifications&&pend.notifications.length)await P.cancel({notifications:pend.notifications});
     const hh=String(S.settings.hour??9).padStart(2,'0'), now=Date.now(), list=[];
     openOrders().forEach(o=>{
+      if(!o.due)return;
       const nm=client(o.cid).name;
       [...S.settings.remind,0,-1].forEach(t=>{
         const at=new Date(addDays(o.due,-t)+'T'+hh+':00:00');
@@ -256,6 +259,7 @@ function waLink(o,text){
   const msg=text||`أهلاً ${c.name}، تذكير من محل معلم حسين المليجي: طلبك رقم ${o.no} موعد تسليمه ${fmt(o.due)} (${leftLabel(daysLeft(o))}).`;
   return `https://wa.me/${p}?text=${encodeURIComponent(msg)}`;
 }
+function fail(msg,sel){toast('⚠️ '+msg);const e=document.querySelector(sel);if(e){e.scrollIntoView({behavior:'smooth',block:'center'});e.style.outline='3px solid #dc2626';e.style.outlineOffset='3px';setTimeout(()=>{e.style.outline=''},2800)}}
 function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),4200)}
 
 /* ============ الواجهة ============ */
@@ -333,7 +337,7 @@ orders(){
   if(f==='open')l=l.filter(o=>!o.delivered);
   if(f==='late')l=l.filter(o=>!o.delivered&&daysLeft(o)<0);
   if(f==='done')l=l.filter(o=>o.delivered);
-  l.sort((a,b)=>a.due.localeCompare(b.due));
+  l.sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999'));
   return `<div class="card"><h2>الطلبات</h2><div class="seg">${[['open','مفتوحة'],['late','متأخرة'],['done','اتسلّمت'],['all','الكل']].map(([k,t])=>`<button class="${f===k?'on':''}" onclick="ofilter='${k}';render()">${t}</button>`).join('')}</div></div>
   ${l.length?l.map(orderCard).join(''):'<div class="card sub">مفيش طلبات.</div>'}`;
 },
@@ -347,7 +351,7 @@ prod(){
     const needW=nx>=1&&nx<=3, opts=S.workers.filter(w=>w.role===STAGES[nx]);
     return `<div class="oc ${d>=S.settings.limit&&x.i.stage>=1?'bad':x.i.stage>=1?'warn':''}">
      <div class="h"><b>طلب ${x.o.no} — قطعة ${x.ix+1}</b><span class="pill ${x.i.stage?'amber':'gray'}">${STAGES[x.i.stage]}${x.i.stage?` — ${d} يوم`:''}</span></div>
-     <div class="n">${esc(x.i.style)} — عميل: ${esc(client(x.o.cid).name)}</div>
+     <div class="n">${esc(iname(x.i))} — عميل: ${esc(client(x.o.cid).name)}</div>
      <div class="m">${w?`طالعة عند: <b>${esc(w.name)}</b> (${w.role}) · من ${fmt(x.i.since)}`:'لسه في المحل'} · تسليم ${fmt(x.o.due)}</div>
      <div class="row" style="margin-top:8px">${needW?`<select id="w${x.o.no}_${x.ix}" style="flex:1">${opts.map(w=>`<option value="${w.id}">${esc(w.name)} (${w.role})</option>`).join('')}</select>`:''}
       <button class="btn sm" onclick="moveItem(${x.o.no},${x.ix})">${nx===4?'رجعت — جاهزة':'طلّعها '+STAGES[nx]}</button>
@@ -391,8 +395,8 @@ function orderCard(o){
   const d=daysLeft(o), c=client(o.cid), nm=o.items.length;
   const cls=o.delivered?'':d<0?'bad':d<=1?'warn':'';
   return `<div class="oc ${cls}"><div class="h"><b>طلب ${o.no}</b><span>${o.urgent?'<span class="pill red">مستعجل</span> ':''}${o.delivered?'<span class="pill gray">اتسلّم</span>':`<span class="pill ${d<0?'red':d<=1?'amber':'navy'}">${leftLabel(d)}</span>`}</span></div>
-   <div class="n">${esc(c.name)} — ${nm} جلابية</div>
-   <div class="m">الاستلام: ${fmt(o.created)} من ${o.pickup==='shop'?'المحل':'البيت'} · وعد التسليم: ${fmt(o.due)}<br>باقي قماش: ${money(remFabric(o))} · باقي خياطة: ${money(remTail(o))}${isReady(o)&&!o.delivered?' · <b style="color:var(--green2)">جاهز</b>':''}</div>
+   <div class="n">${esc(c.name)} — ${nm} جلابية</div>${noteTxt(o)?`<div class="m">📝 ${esc(noteTxt(o).slice(0,90))}</div>`:''}
+   <div class="m">الاستلام: ${fmt(o.created)} من ${o.pickup==='shop'?'المحل':'البيت'} · وعد التسليم: ${o.due?fmt(o.due):'بدون موعد'}<br>باقي قماش: ${money(remFabric(o))} · باقي خياطة: ${money(remTail(o))}${isReady(o)&&!o.delivered?' · <b style="color:var(--green2)">جاهز</b>':''}</div>
    <button class="btn" style="margin-top:8px" onclick="openOrder(${o.no})">فتح الطلب</button></div>`;
 }
 function clientList(){
@@ -422,63 +426,94 @@ function saveClient(id,after){
 }
 
 /* ---- طلب جديد ---- */
-function newDraft(){return{cid:null,q:'',pickup:'shop',due:'',urgent:false,items:[],cur:{style:'',cost:'full',fabric:'client',meters:'',fee:'',m:{}},saveM:true,adv:'',fp:''}}
+function newDraft(){return{cid:null,q:'',pickup:'shop',due:'',urgent:false,items:[],cur:{note:'',cost:'full',fabric:'client',meters:'',fee:'',m:{}},saveM:true,adv:'',fp:''}}
 function newView(){
   const c=D.cur;
-  return `<div class="card"><h2>طلب جديد — الخطوة ١: العميل</h2>
+  return `<div class="card" id="sec-client"><h2>طلب جديد — الخطوة ١: العميل</h2>
    ${D.cid?`<div class="al blue"><span>${esc(client(D.cid).name)}</span><button class="btn ghost sm" onclick="D.cid=null;render()">تغيير</button></div>`:`
    <input type="text" id="dq" placeholder="ابحث باسم العميل أو رقم تليفونه" value="${esc(D.q)}" oninput="D.q=this.value;$('#dres').innerHTML=dres()"><div id="dres">${dres()}</div>`}</div>
   <div class="card"><h2>الخطوة ٢: بيانات الطلب</h2>
    <label class="l">مكان الاستلام</label><div class="seg"><button class="${D.pickup==='shop'?'on':''}" onclick="D.pickup='shop';render()">المحل</button><button class="${D.pickup==='home'?'on':''}" onclick="D.pickup='home';render()">البيت</button></div>
-   <label class="l">تاريخ وعد التسليم (إلزامي)</label><input type="date" id="dd" min="${today()}" value="${D.due}" onchange="D.due=this.value;$('#dl').textContent=dueHint()">
+   <label class="l">تاريخ وعد التسليم (اختياري)</label><input type="date" id="dd" min="${today()}" value="${D.due}" onchange="D.due=this.value;$('#dl').textContent=dueHint()">
    <div class="rule">${[3,5,7,10,14].map(n=>`<button class="btn ghost sm" onclick="D.due=addDays(today(),${n});render()">بعد ${n} يوم</button>`).join('')}</div><div class="sub" id="dl">${dueHint()}</div>
    <label class="l">مستعجل؟</label><div class="seg"><button class="${D.urgent?'on':''}" onclick="D.urgent=!D.urgent;render()">${D.urgent?'نعم — مستعجل':'لا'}</button></div></div>
   <div class="card"><h2>الخطوة ٣: الجلاليب</h2>
-   ${D.items.map((i,x)=>`<div class="al blue"><span>${x+1}. ${esc(i.style)} — ${i.cost==='full'?'كلفة':'نص كلفة'} — ${i.fabric==='client'?'قماش العميل':'من عند المحل'}${i.meters?' — '+i.meters+' م':''} — ${money(i.fee)}${measLine(i.m)?'<br><small>📏 '+measLine(i.m)+'</small>':''}</span><button class="btn red sm" onclick="D.items.splice(${x},1);render()">حذف</button></div>`).join('')||'<div class="sub">لسه مفيش جلاليب — ضيف أول جلابية.</div>'}
-   <h3>ضيف جلابية</h3><label class="l">التفصيلة</label><div class="chips">${STYLES.map(([n,col])=>`<button class="chip ${c.style===n?'on':''}" style="background:${col}" onclick="D.cur.style='${n}';render()">${n}</button>`).join('')}</div>
+   ${D.items.map((i,x)=>`<div class="al blue"><span>${x+1}. ${esc(iname(i).slice(0,60))} — ${i.cost==='full'?'كلفة':'نص كلفة'} — ${i.fabric==='client'?'قماش العميل':'من عند المحل'}${i.meters?' — '+i.meters+' م':''} — ${money(i.fee)}${measLine(i.m)?'<br><small>📏 '+measLine(i.m)+'</small>':''}</span><button class="btn red sm" onclick="D.items.splice(${x},1);render()">حذف</button></div>`).join('')||'<div class="sub">لسه مفيش جلاليب — ضيف أول جلابية.</div>'}
+   <h3>ضيف جلابية</h3><label class="l">📝 نوتس الجلابية</label><textarea id="curnote" rows="3" placeholder="اختياري — مثال: ياقة مفتوحة، جيب صدر، كم واسع…" oninput="D.cur.note=this.value">${esc(c.note)}</textarea>
    <label class="l">الكلفة</label><div class="seg"><button class="${c.cost==='full'?'on':''}" onclick="D.cur.cost='full';render()">كلفة</button><button class="${c.cost==='half'?'on':''}" onclick="D.cur.cost='half';render()">نص كلفة</button></div>
    <label class="l">القماش</label><div class="seg"><button class="${c.fabric==='client'?'on':''}" onclick="D.cur.fabric='client';render()">قماش العميل</button><button class="${c.fabric==='shop'?'on':''}" onclick="D.cur.fabric='shop';render()">من عند المحل</button></div>
    <label class="l">عدد الأمتار</label><input type="number" inputmode="decimal" value="${esc(c.meters)}" oninput="D.cur.meters=this.value">
    <label class="l">📏 المقاسات (سم) ${D.cid&&client(D.cid).m&&Object.keys(client(D.cid).m).length?'<span class="pill navy">اتجابت من ملف العميل</span>':''}</label>
    <div class="mg">${MEAS.map(([k,l])=>`<div><small>${l}</small><input type="number" inputmode="decimal" value="${esc(c.m[k])}" oninput="D.cur.m['${k}']=this.value"></div>`).join('')}</div>
    <div class="seg" style="margin-top:8px"><button class="${D.saveM?'on':''}" onclick="D.saveM=!D.saveM;render()">${D.saveM?'✅ هتتحفظ في ملف العميل':'مش هتتحفظ في ملف العميل'}</button></div>
-   <label class="l">أجرة الخياطة (تقدير يدوي بالجنيه)</label><input type="number" inputmode="numeric" value="${esc(c.fee)}" oninput="D.cur.fee=this.value">
+   <label class="l">أجرة الخياطة (تقدير يدوي بالجنيه)</label><input id="curfee" type="number" inputmode="numeric" value="${esc(c.fee)}" oninput="D.cur.fee=this.value">
    <button class="btn ghost wide" style="margin-top:10px" onclick="addItem()">➕ إضافة الجلابية دي للطلب</button></div>
   <div class="card"><h2>الخطوة ٤: الفلوس والحفظ</h2>
    <label class="l">مقدم خياطة (لو اتدفع)</label><input type="number" inputmode="numeric" placeholder="0" value="${esc(D.adv)}" oninput="D.adv=this.value">
    <label class="l">دفعة قماش (لو اتدفعت)</label><input type="number" inputmode="numeric" placeholder="0" value="${esc(D.fp)}" oninput="D.fp=this.value">
    <button class="btn wide" style="margin-top:14px" onclick="saveOrder()">حفظ الطلب</button></div>`;
 }
-function dueHint(){if(!D.due)return 'اختار تاريخ التسليم عشان التذكيرات تشتغل.';const d=diff(today(),D.due);const r=[...S.settings.remind].sort((a,b)=>b-a).filter(t=>t<d).map(t=>`قبلها بـ ${t} يوم`);return `التسليم ${leftLabel(d)}. التذكيرات: ${r.length?r.join('، ')+'، ':''}ويوم التسليم.`}
+function dueHint(){if(!D.due)return 'من غير موعد تسليم مش هتجيلك تذكيرات للطلب ده.';const d=diff(today(),D.due);const r=[...S.settings.remind].sort((a,b)=>b-a).filter(t=>t<d).map(t=>`قبلها بـ ${t} يوم`);return `التسليم ${leftLabel(d)}. التذكيرات: ${r.length?r.join('، ')+'، ':''}ويوم التسليم.`}
 function pickClient(id){D.cid=id;D.cur.m={...(client(id).m||{})};render()}
 function dres(){
   const q=D.q.trim(); if(!q)return '';
   const m=S.clients.filter(c=>c.name.includes(q)||c.phone.includes(q)).slice(0,5);
   return m.map(c=>`<div class="al blue" onclick="pickClient(${c.id})"><span>${esc(c.name)}</span><small>${esc(c.phone)}</small></div>`).join('')+`<button class="btn ghost wide" onclick="clientForm(0,1);setTimeout(()=>{$('#cn').value=D.q},0)">+ عميل جديد "${esc(q)}"</button>`;
 }
-function addItem(){
-  const c=D.cur; if(!c.style){toast('اختار التفصيلة');return} if(!num(c.fee)){toast('اكتب أجرة الخياطة');return}
-  const m={};MEAS.forEach(([k])=>{if(c.m[k])m[k]=c.m[k]});
-  D.items.push({style:c.style,cost:c.cost,fabric:c.fabric,meters:num(c.meters),fee:num(c.fee),m,stage:0,worker:null,since:today()});
-  if(D.saveM&&D.cid&&Object.keys(m).length){client(D.cid).m={...m};save()}
-  D.cur={style:'',cost:'full',fabric:'client',meters:'',fee:'',m:{...m}};render();
+function curFilled(){const c=D.cur;return !!(c.note.trim()||num(c.fee)||num(c.meters)||MEAS.some(([k])=>c.m[k]))}
+function itemMissing(c){
+  const r=[];
+  if(!c.note.trim())r.push('نوتس');
+  if(!MEAS.some(([k])=>c.m[k]))r.push('مقاسات');
+  if(c.fabric==='shop'&&!num(c.meters))r.push('عدد الأمتار');
+  if(!num(c.fee))r.push('أجرة الخياطة');
+  return r;
 }
-function saveOrder(){
-  if(!D.cid){toast('اختار العميل الأول');return}
-  if(!D.due){toast('تاريخ وعد التسليم إلزامي');return}
-  if(!D.items.length){toast('ضيف جلابية واحدة على الأقل');return}
-  const o={no:S.nextNo++,cid:D.cid,pickup:D.pickup,due:D.due,urgent:D.urgent,created:today(),items:D.items,adv:num(D.adv),fp:num(D.fp),delivered:false};
-  S.orders.push(o);save();D=null;
-  tickReminders();
-  toast(`اتحفظ طلب ${o.no} ✅`);tab='orders';ofilter='open';render();if(isIOS())calPrompt(o.no);
+function pushItem(){
+  const c=D.cur,m={};MEAS.forEach(([k])=>{if(c.m[k])m[k]=c.m[k]});
+  D.items.push({note:c.note.trim(),cost:c.cost,fabric:c.fabric,meters:num(c.meters),fee:num(c.fee),m,stage:0,worker:null,since:today()});
+  if(D.saveM&&D.cid&&Object.keys(m).length){client(D.cid).m={...m};save()}
+  D.cur={note:'',cost:'full',fabric:'client',meters:'',fee:'',m:{...m}};
+}
+function warn(title,list,go){
+  window.__warnCb=go;
+  modal(`<h2>⚠️ ${esc(title)}</h2><div class="sub" style="margin-bottom:8px">الحاجات دي اختيارية، بس لسه مش مكتوبة:</div>${list.map(x=>`<div class="al amber"><span>${esc(x)}</span></div>`).join('')}<div class="row" style="margin-top:12px"><button class="btn ghost" onclick="closeModal()">ارجع أكمّل</button><button class="btn navy" onclick="closeModal();window.__warnCb()">كمّل من غير</button></div>`);
+}
+function addItem(){
+  const miss=itemMissing(D.cur);
+  if(miss.length){warn('الجلابية ناقصها',miss,()=>{pushItem();render()});return}
+  pushItem();render();
+}
+function saveOrder(force){
+  try{
+    if(!D.cid){fail('اختار العميل الأول (ده الوحيد الإلزامي)','#sec-client');return}
+    const hasCur=curFilled();
+    if(force!==true){
+      const miss=[];
+      if(!D.due)miss.push('موعد التسليم — من غيره مش هتجيلك تذكيرات للطلب ده');
+      const list=hasCur?[...D.items,{...D.cur,_cur:1}]:[...D.items];
+      if(!list.length)miss.push('مفيش جلابية — هيتسجل الطلب بجلابية فاضية');
+      list.forEach((i,x)=>{const m=itemMissing(i._cur?i:{note:i.note||'',m:i.m||{},fabric:i.fabric,meters:i.meters,fee:i.fee});if(m.length)miss.push(`جلابية ${x+1}: ${m.join('، ')}`)});
+      if(miss.length){warn('فيه حاجات ناقصة في الطلب',miss,()=>saveOrder(true));return}
+    }
+    if(hasCur)pushItem();
+    if(!D.items.length)D.items.push({note:'',cost:'full',fabric:'client',meters:0,fee:0,m:{},stage:0,worker:null,since:today()});
+    const o={no:S.nextNo++,cid:D.cid,pickup:D.pickup,due:D.due||'',urgent:D.urgent,created:today(),items:D.items,adv:num(D.adv),fp:num(D.fp),delivered:false};
+    S.orders.push(o);save();D=null;
+    if(fetchLS(K)===null)toast('⚠️ الجهاز مش مسمح بتخزين البيانات — الطلب هيضيع لما تقفل');
+    tickReminders();
+    tab='orders';ofilter='open';render();window.scrollTo(0,0);
+    toast(`✅ اتحفظ طلب ${o.no}`);
+    if(isIOS()&&o.due)calPrompt(o.no);
+  }catch(e){toast('حصل خطأ وقت الحفظ: '+(e&&e.message||e))}
 }
 
 /* ---- تفاصيل الطلب ---- */
 function openOrder(no){
   const o=order(no),c=client(o.cid),d=daysLeft(o);
   modal(`<div class="row sp"><h2>طلب ${o.no} — ${esc(c.name)}</h2>${o.delivered?'<span class="pill gray">اتسلّم</span>':`<span class="pill ${d<0?'red':d<=1?'amber':'navy'}">${leftLabel(d)}</span>`}</div>
-  <div class="m">وعد التسليم: <b>${fmt(o.due)}</b> · استلام من ${o.pickup==='shop'?'المحل':'البيت'} · ${fmt(o.created)}</div>
-  <h3>الجلاليب</h3>${o.items.map((i,x)=>{const w=worker(i.worker);return `<div class="oc"><div class="h"><b>${x+1}. ${esc(i.style)}</b><span class="pill ${i.stage===4?'':i.stage?'amber':'gray'}">${STAGES[i.stage]}</span></div><div class="m">${i.cost==='full'?'كلفة':'نص كلفة'} · ${i.fabric==='client'?'قماش العميل':'قماش المحل '+i.meters+' م'} · خياطة ${money(i.fee)}${w?`<br>عند ${esc(w.name)} من ${fmt(i.since)}`:''}${measLine(i.m)?`<br>📏 ${measLine(i.m)}`:''}</div></div>`}).join('')}
+  <div class="m">وعد التسليم: <b>${o.due?fmt(o.due):'بدون موعد'}</b> · استلام من ${o.pickup==='shop'?'المحل':'البيت'} · ${fmt(o.created)}</div>
+  <h3>الجلاليب</h3>${o.items.map((i,x)=>{const w=worker(i.worker);return `<div class="oc"><div class="h"><b>${x+1}. ${esc(iname(i).slice(0,60))}</b><span class="pill ${i.stage===4?'':i.stage?'amber':'gray'}">${STAGES[i.stage]}</span></div><div class="m">${i.cost==='full'?'كلفة':'نص كلفة'} · ${i.fabric==='client'?'قماش العميل':'قماش المحل '+i.meters+' م'} · خياطة ${money(i.fee)}${w?`<br>عند ${esc(w.name)} من ${fmt(i.since)}`:''}${measLine(i.m)?`<br>📏 ${measLine(i.m)}`:''}</div></div>`}).join('')}
   <div class="card" style="margin-top:8px"><div class="row sp"><span>باقي خياطة</span><b>${money(remTail(o))}</b></div><div class="row sp"><span>باقي قماش</span><b>${money(remFabric(o))}</b></div></div>
   ${!o.delivered?`<label class="l">دفعة جديدة (خياطة)</label><div class="row"><input type="number" id="pay" placeholder="المبلغ" style="flex:1"><button class="btn navy" onclick="addPay(${o.no})">تسجيل دفعة</button></div>`:''}
   <div class="row" style="margin-top:12px">
