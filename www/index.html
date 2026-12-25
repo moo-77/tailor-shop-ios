@@ -155,6 +155,10 @@ const isOwner=()=>me==='owner';
 /* حسابات الطلب */
 function fabricTotal(o){return o.items.reduce((s,i)=>s+(i.fabric==='shop'?num(i.meters)*num(S.settings.meter):0),0)}
 function remFabric(o){return Math.max(0,fabricTotal(o)-num(o.fp))}
+const oTotal=o=>o.total!=null?num(o.total):o.items.reduce((s,i)=>s+num(i.fee),0)+fabricTotal(o);
+const oPaid=o=>o.paid!=null?num(o.paid):num(o.adv)+num(o.fp);
+const oRem=o=>Math.max(0,oTotal(o)-oPaid(o));
+const oDue=o=>(o.due&&!o.delivered&&diff(today(),o.due)<=0)?oRem(o):0;
 function remTail(o){return Math.max(0,o.items.reduce((s,i)=>s+num(i.fee),0)-num(o.adv))}
 const isReady=o=>o.items.every(i=>i.stage===4);
 const daysLeft=o=>o.due?diff(today(),o.due):9999;
@@ -209,18 +213,22 @@ function icsEvent(o){
   const L=['BEGIN:VEVENT',`UID:order-${o.no}@mleigy-shop`,'DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+/,''),
    'SEQUENCE:'+Math.floor(Date.now()/1000),'DTSTART:'+st,'DTEND:'+en,
    'SUMMARY:'+icsEsc(`تسليم طلب ${o.no} — ${c.name}`),
-   'DESCRIPTION:'+icsEsc(`${n} جلابية${noteTxt(o)?' ('+noteTxt(o).slice(0,60)+')':''} — باقي خياطة ${remTail(o)} ج.م — باقي قماش ${remFabric(o)} ج.م${c.phone?' — '+c.phone:''}`)];
+   'DESCRIPTION:'+icsEsc(`${n} جلابية${noteTxt(o)?' ('+noteTxt(o).slice(0,60)+')':''} — Total ${oTotal(o)} — Remaining ${oRem(o)} ج.م${c.phone?' — '+c.phone:''}`)];
   rem.forEach(t=>{L.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEsc(t?`تذكير: طلب ${o.no} (${c.name}) موعد تسليمه ${leftLabel(t)}`:`طلب ${o.no} (${c.name}) موعد تسليمه النهاردة`),'TRIGGER:'+(t?`-P${t}D`:'-PT0S'),'END:VALARM')});
   L.push('END:VEVENT');return L.map(fold).join('\r\n');
 }
 function makeICS(list){list=list.filter(o=>o.due);return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//mleigy-shop//AR','CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:مواعيد تسليم المحل',...list.map(icsEvent),'END:VCALENDAR'].join('\r\n')+'\r\n'}
+let calTry={};
 async function shareICS(list,name){
-  const txt=makeICS(list);
-  try{
-    const f=new File([txt],name,{type:'text/calendar'});
-    if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'مواعيد التسليم'});return}
-  }catch(e){if(e&&e.name==='AbortError')return}
-  try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/calendar'}));a.download=name;document.body.appendChild(a);a.click();a.remove();toast('اتنزل ملف التقويم — افتحه واختار إضافة الكل')}catch(e){toast('المتصفح منع التنزيل')}
+  list=list.filter(o=>o.due);
+  const txt=makeICS(list),blob=new Blob([txt],{type:'text/calendar;charset=utf-8'});
+  const again=calTry[name]&&Date.now()-calTry[name]<25000;
+  if(isIOS()&&!again){
+    calTry[name]=Date.now();
+    try{const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);toast('📅 لو شاشة التقويم ما ظهرتش، دوس الزرار تاني');return}catch(e){}
+  }
+  try{const f=new File([txt],name,{type:'text/calendar'});if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'مواعيد التسليم'});return}}catch(e){if(e&&e.name==='AbortError')return}
+  try{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();toast('اتنزل ملف التقويم — افتحه من التنزيلات وهيتضاف للتقويم')}catch(e){toast('المتصفح منع التنزيل')}
 }
 function calOrder(no){if(!order(no).due){toast('الطلب ده من غير موعد تسليم — حدد موعد الأول من تغيير الموعد');return}shareICS([order(no)],`order-${no}.ics`)}
 function calAll(){const l=openOrders().filter(o=>o.due);if(!l.length){toast('مفيش طلبات مفتوحة');return}shareICS(l,'orders.ics')}
@@ -273,7 +281,7 @@ function render(){
     <button class="hbtn" onclick="logout()">تسجيل الخروج</button></header>
   <div class="wrap">${views[tab]()}</div>
   <button class="fab" onclick="calc()">حاسبة</button>
-  <nav>${[['home','الرئيسية'],['clients','العملاء'],['new','طلب جديد'],['orders','الطلبات'],['prod','الإنتاج'],['settle','التصفيات'],['settings','الإعدادات']].map(([k,l])=>`<button class="${tab===k?'on':''}" onclick="go('${k}')">${l}${k==='home'&&nAl?` <span class="pill red" style="padding:1px 7px">${nAl}</span>`:''}</button>`).join('')}</nav>`;
+  <nav>${[['home','الرئيسية'],['clients','العملاء'],['new','طلب جديد'],['orders','الطلبات'],['prod','الإنتاج'],['settle','الحسابات'],['settings','الإعدادات']].map(([k,l])=>`<button class="${tab===k?'on':''}" onclick="go('${k}')">${l}${k==='home'&&nAl?` <span class="pill red" style="padding:1px 7px">${nAl}</span>`:''}</button>`).join('')}</nav>`;
 }
 function go(t){tab=t;if(t==='new'&&!D)D=newDraft();render();window.scrollTo(0,0)}
 function logoSvg(){return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="18" fill="#0b2a63"/><path d="M22 20h56l8 22-14 4v40H28V46l-14-4z" fill="#3f6b2a"/><path d="M42 20q8 14 16 0" stroke="#e8c15a" stroke-width="4" fill="none"/><rect x="47" y="30" width="6" height="40" fill="#f3ecd2"/></svg>`}
@@ -314,7 +322,7 @@ home(){
    <button class="tile" onclick="go('clients')"><span class="ic">👥</span><b>العملاء</b><span>بحث ومقاسات وملف العميل</span></button>
    <button class="tile" onclick="go('orders')"><span class="ic">📋</span><b>الطلبات</b><span>فتح طلب وتسليم ودفعات</span></button>
    <button class="tile" onclick="go('prod')"><span class="ic">🧵</span><b>الإنتاج والعهدة</b><span>نقل المراحل وشغل العمال</span></button>
-   <button class="tile" onclick="go('settle')"><span class="ic">💵</span><b>التصفيات</b><span>تصفية اليوم وكشف الكفافة</span></button>
+   <button class="tile" onclick="go('settle')"><span class="ic">💵</span><b>الحسابات</b><span>Total وRemaining وDue وتصفية العمال</span></button>
   </div>
   ${isIOS()?iosCard():''}${noti==='default'&&!isIOS()?`<div class="card" style="border:2px solid #3b82f6"><b>🔔 فعّل إشعارات الجهاز</b><div class="sub">عشان التذكيرات تظهر لك كإشعار على الموبايل لما تفتح التطبيق.</div><button class="btn sm" style="margin-top:8px" onclick="askPerm()">تفعيل الإشعارات</button></div>`:''}
   <div class="card"><h2>⏰ تذكيرات التسليم</h2>
@@ -363,10 +371,17 @@ prod(){
   <div class="card"><h2>رجع خلاص (آخر ${rec.length})</h2>${rec.map(r=>`<div class="m">طلب ${r.no} — ${esc((worker(r.wid)||{}).name||'')} — ${fmt(r.date)} — ${money(r.amt)}</div>`).join('')||'<div class="sub">لسه.</div>'}</div>`;
 },
 settle(){
+  const ops=openOrders().slice().sort((x,y)=>oDue(y)-oDue(x)||(x.due||'9999').localeCompare(y.due||'9999'));
+  const sum=f=>ops.reduce((s,o)=>s+f(o),0);
   const by={};S.work.filter(w=>!w.paid).forEach(w=>{(by[w.wid]=by[w.wid]||[]).push(w)});
   const ids=Object.keys(by);
-  return `<div class="card"><h2>تصفية اليوم — ${fmt(today())}</h2><div class="sub">كل المستحقات المفتوحة بتتجمع هنا، اللي فات ومعملتلوش تصفية بيظهر ومش بيضيع.</div></div>
-  ${ids.length?ids.map(id=>{const w=worker(+id),tot=by[id].reduce((s,x)=>s+x.amt,0);return `<div class="oc"><div class="h"><b>${esc(w.name)}</b><span>${by[id].length} قطعة — مستحق <b>${money(tot)}</b></span></div>
+  return `<div class="card"><h2>🧮 الحسابات</h2><div class="sub">كل الطلبات المفتوحة. Due بيتحسب لوحده: هو Remaining للطلب اللي موعد تسليمه جه أو عدّى.</div>
+   <div class="grid2" style="margin:12px 0 0">${[['Total',sum(oTotal),''],['Paid',sum(oPaid),''],['Remaining',sum(oRem),''],['Due',sum(oDue),'var(--red)']].map(([l,v,c])=>`<div class="card" style="margin:0"><small class="sub">${l}</small><b style="display:block;font-size:20px;color:${c||'inherit'}">${money(v)}</b></div>`).join('')}</div>
+   <button class="btn ghost wide" style="margin-top:10px" onclick="calc()">🧮 افتح الحاسبة</button></div>
+  <div class="card"><h2>حساب كل طلب</h2>${ops.length?ops.map(o=>`<div class="oc ${oDue(o)?'bad':''}" onclick="openOrder(${o.no})" style="cursor:pointer"><div class="h"><b>طلب ${o.no}</b><span class="sub">${esc(client(o.cid).name)}</span></div>
+   <div class="row sp"><span>Total</span><b>${money(oTotal(o))}</b></div><div class="row sp"><span>Paid</span><b>${money(oPaid(o))}</b></div><div class="row sp"><span>Remaining</span><b>${money(oRem(o))}</b></div><div class="row sp"><span>Due</span><b style="color:${oDue(o)?'var(--red)':'inherit'}">${money(oDue(o))}</b></div></div>`).join(''):'<div class="sub">مفيش طلبات مفتوحة.</div>'}</div>
+  <div class="card"><h2>تصفية العمال — ${fmt(today())}</h2><div class="sub">مستحقات الصنايعية المفتوحة، اللي فات ومعملتلوش تصفية بيظهر ومش بيضيع.</div></div>
+  ${ids.length?ids.map(id=>{const w=worker(+id),tot=by[id].reduce((s,x)=>s+x.amt,0);return `<div class="oc"><div class="h"><b>${esc(w.name)}</b><span>${by[id].length} قطعة — Due <b>${money(tot)}</b></span></div>
    <div class="row"><input type="number" id="pd${id}" placeholder="المدفوع فعليًا" value="${tot}" style="flex:1"><button class="btn navy" onclick="settleW(${id})">تأكيد التصفية</button></div></div>`}).join(''):'<div class="card sub">مفيش مستحقات مفتوحة ✅</div>'}`;
 },
 settings(){
@@ -376,7 +391,6 @@ settings(){
    <label class="l">أيام التنبيه قبل التسليم (افصل بينهم بفاصلة)</label><input type="text" id="rm" value="${S.settings.remind.join(',')}">
    <label class="l">ساعة إرسال التذكير (٠–٢٣)</label><input type="number" id="hr" min="0" max="23" value="${S.settings.hour??9}">
    <label class="l">حد تأخير القطعة عند العامل (أيام)</label><input type="number" id="lim" value="${S.settings.limit}">
-   <label class="l">سعر متر القماش من عند المحل (ج.م)</label><input type="number" id="mt" value="${S.settings.meter}">
    <div class="sub" style="margin:8px 0">إشعارات الجهاز: ${noti==='granted'?'✅ مفعّلة':noti==='denied'?'❌ مرفوضة (فعّلها من إعدادات المتصفح)':noti==='default'?'لسه مش مفعّلة':'مش مدعومة'}</div>
    <div class="row">${noti==='default'?'<button class="btn ghost sm" onclick="askPerm()">تفعيل الإشعارات</button>':''}<button class="btn ghost sm" onclick="testNotif()">جرّب إشعار</button><button class="btn ghost sm" onclick="resetLog()">اعرض التذكيرات تاني</button></div>
    <label class="l">الرقم السري للمالك / للمساعد</label><div class="row"><input type="text" id="po" value="${S.settings.pinOwner}" maxlength="4" style="flex:1"><input type="text" id="pa" value="${S.settings.pinAsst}" maxlength="4" style="flex:1"></div>
@@ -396,7 +410,7 @@ function orderCard(o){
   const cls=o.delivered?'':d<0?'bad':d<=1?'warn':'';
   return `<div class="oc ${cls}"><div class="h"><b>طلب ${o.no}</b><span>${o.urgent?'<span class="pill red">مستعجل</span> ':''}${o.delivered?'<span class="pill gray">اتسلّم</span>':`<span class="pill ${d<0?'red':d<=1?'amber':'navy'}">${leftLabel(d)}</span>`}</span></div>
    <div class="n">${esc(c.name)} — ${nm} جلابية</div>${noteTxt(o)?`<div class="m">📝 ${esc(noteTxt(o).slice(0,90))}</div>`:''}
-   <div class="m">الاستلام: ${fmt(o.created)} من ${o.pickup==='shop'?'المحل':'البيت'} · وعد التسليم: ${o.due?fmt(o.due):'بدون موعد'}<br>باقي قماش: ${money(remFabric(o))} · باقي خياطة: ${money(remTail(o))}${isReady(o)&&!o.delivered?' · <b style="color:var(--green2)">جاهز</b>':''}</div>
+   <div class="m">الاستلام: ${fmt(o.created)} من ${o.pickup==='shop'?'المحل':'البيت'} · وعد التسليم: ${o.due?fmt(o.due):'بدون موعد'}<br>Total: ${money(oTotal(o))} · Remaining: ${money(oRem(o))}${oDue(o)?` · <b style="color:var(--red)">Due: ${money(oDue(o))}</b>`:''}${isReady(o)&&!o.delivered?' · <b style="color:var(--green2)">جاهز</b>':''}</div>
    <button class="btn" style="margin-top:8px" onclick="openOrder(${o.no})">فتح الطلب</button></div>`;
 }
 function clientList(){
@@ -426,7 +440,9 @@ function saveClient(id,after){
 }
 
 /* ---- طلب جديد ---- */
-function newDraft(){return{cid:null,q:'',pickup:'shop',due:'',urgent:false,items:[],cur:{note:'',cost:'full',fabric:'client',meters:'',fee:'',m:{}},saveM:true,adv:'',fp:''}}
+function newDraft(){return{cid:null,q:'',pickup:'shop',due:'',urgent:false,items:[],cur:{note:'',m:{}},saveM:true,total:'',paid:''}}
+const dAcc=()=>{const r=Math.max(0,num(D.total)-num(D.paid));return{r,d:(D.due&&D.due<=today())?r:0}};
+function updAcc(){const a=dAcc(),r=$('#accRem'),d=$('#accDue');if(r)r.textContent=money(a.r);if(d)d.textContent=money(a.d)}
 function newView(){
   const c=D.cur;
   return `<div class="card" id="sec-client"><h2>طلب جديد — الخطوة ١: العميل</h2>
@@ -434,23 +450,20 @@ function newView(){
    <input type="text" id="dq" placeholder="ابحث باسم العميل أو رقم تليفونه" value="${esc(D.q)}" oninput="D.q=this.value;$('#dres').innerHTML=dres()"><div id="dres">${dres()}</div>`}</div>
   <div class="card"><h2>الخطوة ٢: بيانات الطلب</h2>
    <label class="l">مكان الاستلام</label><div class="seg"><button class="${D.pickup==='shop'?'on':''}" onclick="D.pickup='shop';render()">المحل</button><button class="${D.pickup==='home'?'on':''}" onclick="D.pickup='home';render()">البيت</button></div>
-   <label class="l">تاريخ وعد التسليم (اختياري)</label><input type="date" id="dd" min="${today()}" value="${D.due}" onchange="D.due=this.value;$('#dl').textContent=dueHint()">
+   <label class="l">تاريخ وعد التسليم (اختياري)</label><input type="date" id="dd" min="${today()}" value="${D.due}" onchange="D.due=this.value;$('#dl').textContent=dueHint();updAcc()">
    <div class="rule">${[3,5,7,10,14].map(n=>`<button class="btn ghost sm" onclick="D.due=addDays(today(),${n});render()">بعد ${n} يوم</button>`).join('')}</div><div class="sub" id="dl">${dueHint()}</div>
    <label class="l">مستعجل؟</label><div class="seg"><button class="${D.urgent?'on':''}" onclick="D.urgent=!D.urgent;render()">${D.urgent?'نعم — مستعجل':'لا'}</button></div></div>
   <div class="card"><h2>الخطوة ٣: الجلاليب</h2>
-   ${D.items.map((i,x)=>`<div class="al blue"><span>${x+1}. ${esc(iname(i).slice(0,60))} — ${i.cost==='full'?'كلفة':'نص كلفة'} — ${i.fabric==='client'?'قماش العميل':'من عند المحل'}${i.meters?' — '+i.meters+' م':''} — ${money(i.fee)}${measLine(i.m)?'<br><small>📏 '+measLine(i.m)+'</small>':''}</span><button class="btn red sm" onclick="D.items.splice(${x},1);render()">حذف</button></div>`).join('')||'<div class="sub">لسه مفيش جلاليب — ضيف أول جلابية.</div>'}
+   ${D.items.map((i,x)=>`<div class="al blue"><span>${x+1}. ${esc(iname(i).slice(0,60))}${measLine(i.m)?'<br><small>📏 '+measLine(i.m)+'</small>':''}</span><button class="btn red sm" onclick="D.items.splice(${x},1);render()">حذف</button></div>`).join('')||'<div class="sub">لسه مفيش جلاليب — ضيف أول جلابية.</div>'}
    <h3>ضيف جلابية</h3><label class="l">📝 نوتس الجلابية</label><textarea id="curnote" rows="3" placeholder="اختياري — مثال: ياقة مفتوحة، جيب صدر، كم واسع…" oninput="D.cur.note=this.value">${esc(c.note)}</textarea>
-   <label class="l">الكلفة</label><div class="seg"><button class="${c.cost==='full'?'on':''}" onclick="D.cur.cost='full';render()">كلفة</button><button class="${c.cost==='half'?'on':''}" onclick="D.cur.cost='half';render()">نص كلفة</button></div>
-   <label class="l">القماش</label><div class="seg"><button class="${c.fabric==='client'?'on':''}" onclick="D.cur.fabric='client';render()">قماش العميل</button><button class="${c.fabric==='shop'?'on':''}" onclick="D.cur.fabric='shop';render()">من عند المحل</button></div>
-   <label class="l">عدد الأمتار</label><input type="number" inputmode="decimal" value="${esc(c.meters)}" oninput="D.cur.meters=this.value">
    <label class="l">📏 المقاسات (سم) ${D.cid&&client(D.cid).m&&Object.keys(client(D.cid).m).length?'<span class="pill navy">اتجابت من ملف العميل</span>':''}</label>
    <div class="mg">${MEAS.map(([k,l])=>`<div><small>${l}</small><input type="number" inputmode="decimal" value="${esc(c.m[k])}" oninput="D.cur.m['${k}']=this.value"></div>`).join('')}</div>
    <div class="seg" style="margin-top:8px"><button class="${D.saveM?'on':''}" onclick="D.saveM=!D.saveM;render()">${D.saveM?'✅ هتتحفظ في ملف العميل':'مش هتتحفظ في ملف العميل'}</button></div>
-   <label class="l">أجرة الخياطة (تقدير يدوي بالجنيه)</label><input id="curfee" type="number" inputmode="numeric" value="${esc(c.fee)}" oninput="D.cur.fee=this.value">
    <button class="btn ghost wide" style="margin-top:10px" onclick="addItem()">➕ إضافة الجلابية دي للطلب</button></div>
   <div class="card"><h2>الخطوة ٤: الفلوس والحفظ</h2>
-   <label class="l">مقدم خياطة (لو اتدفع)</label><input type="number" inputmode="numeric" placeholder="0" value="${esc(D.adv)}" oninput="D.adv=this.value">
-   <label class="l">دفعة قماش (لو اتدفعت)</label><input type="number" inputmode="numeric" placeholder="0" value="${esc(D.fp)}" oninput="D.fp=this.value">
+   <label class="l">Total</label><input type="number" inputmode="numeric" placeholder="0" value="${esc(D.total)}" oninput="D.total=this.value;updAcc()">
+   <label class="l">Paid</label><input type="number" inputmode="numeric" placeholder="0" value="${esc(D.paid)}" oninput="D.paid=this.value;updAcc()">
+   <div class="grid2" style="margin:12px 0 0"><div class="card" style="margin:0"><small class="sub">Remaining</small><b id="accRem" style="display:block;font-size:20px">${money(dAcc().r)}</b></div><div class="card" style="margin:0"><small class="sub">Due</small><b id="accDue" style="display:block;font-size:20px">${money(dAcc().d)}</b></div></div>
    <button class="btn wide" style="margin-top:14px" onclick="saveOrder()">حفظ الطلب</button></div>`;
 }
 function dueHint(){if(!D.due)return 'من غير موعد تسليم مش هتجيلك تذكيرات للطلب ده.';const d=diff(today(),D.due);const r=[...S.settings.remind].sort((a,b)=>b-a).filter(t=>t<d).map(t=>`قبلها بـ ${t} يوم`);return `التسليم ${leftLabel(d)}. التذكيرات: ${r.length?r.join('، ')+'، ':''}ويوم التسليم.`}
@@ -460,20 +473,18 @@ function dres(){
   const m=S.clients.filter(c=>c.name.includes(q)||c.phone.includes(q)).slice(0,5);
   return m.map(c=>`<div class="al blue" onclick="pickClient(${c.id})"><span>${esc(c.name)}</span><small>${esc(c.phone)}</small></div>`).join('')+`<button class="btn ghost wide" onclick="clientForm(0,1);setTimeout(()=>{$('#cn').value=D.q},0)">+ عميل جديد "${esc(q)}"</button>`;
 }
-function curFilled(){const c=D.cur;return !!(c.note.trim()||num(c.fee)||num(c.meters)||MEAS.some(([k])=>c.m[k]))}
+function curFilled(){const c=D.cur;return !!(c.note.trim()||MEAS.some(([k])=>c.m[k]))}
 function itemMissing(c){
   const r=[];
   if(!c.note.trim())r.push('نوتس');
   if(!MEAS.some(([k])=>c.m[k]))r.push('مقاسات');
-  if(c.fabric==='shop'&&!num(c.meters))r.push('عدد الأمتار');
-  if(!num(c.fee))r.push('أجرة الخياطة');
   return r;
 }
 function pushItem(){
   const c=D.cur,m={};MEAS.forEach(([k])=>{if(c.m[k])m[k]=c.m[k]});
-  D.items.push({note:c.note.trim(),cost:c.cost,fabric:c.fabric,meters:num(c.meters),fee:num(c.fee),m,stage:0,worker:null,since:today()});
+  D.items.push({note:c.note.trim(),cost:'full',fabric:'client',meters:0,fee:0,m,stage:0,worker:null,since:today()});
   if(D.saveM&&D.cid&&Object.keys(m).length){client(D.cid).m={...m};save()}
-  D.cur={note:'',cost:'full',fabric:'client',meters:'',fee:'',m:{...m}};
+  D.cur={note:'',m:{...m}};
 }
 function warn(title,list,go){
   window.__warnCb=go;
@@ -491,14 +502,15 @@ function saveOrder(force){
     if(force!==true){
       const miss=[];
       if(!D.due)miss.push('موعد التسليم — من غيره مش هتجيلك تذكيرات للطلب ده');
+      if(!num(D.total))miss.push('Total — الحساب مش مكتوب');
       const list=hasCur?[...D.items,{...D.cur,_cur:1}]:[...D.items];
       if(!list.length)miss.push('مفيش جلابية — هيتسجل الطلب بجلابية فاضية');
-      list.forEach((i,x)=>{const m=itemMissing(i._cur?i:{note:i.note||'',m:i.m||{},fabric:i.fabric,meters:i.meters,fee:i.fee});if(m.length)miss.push(`جلابية ${x+1}: ${m.join('، ')}`)});
+      list.forEach((i,x)=>{const m=itemMissing(i._cur?i:{note:i.note||'',m:i.m||{}});if(m.length)miss.push(`جلابية ${x+1}: ${m.join('، ')}`)});
       if(miss.length){warn('فيه حاجات ناقصة في الطلب',miss,()=>saveOrder(true));return}
     }
     if(hasCur)pushItem();
     if(!D.items.length)D.items.push({note:'',cost:'full',fabric:'client',meters:0,fee:0,m:{},stage:0,worker:null,since:today()});
-    const o={no:S.nextNo++,cid:D.cid,pickup:D.pickup,due:D.due||'',urgent:D.urgent,created:today(),items:D.items,adv:num(D.adv),fp:num(D.fp),delivered:false};
+    const o={no:S.nextNo++,cid:D.cid,pickup:D.pickup,due:D.due||'',urgent:D.urgent,created:today(),items:D.items,total:num(D.total),paid:num(D.paid),delivered:false};
     S.orders.push(o);save();D=null;
     if(fetchLS(K)===null)toast('⚠️ الجهاز مش مسمح بتخزين البيانات — الطلب هيضيع لما تقفل');
     tickReminders();
@@ -513,9 +525,9 @@ function openOrder(no){
   const o=order(no),c=client(o.cid),d=daysLeft(o);
   modal(`<div class="row sp"><h2>طلب ${o.no} — ${esc(c.name)}</h2>${o.delivered?'<span class="pill gray">اتسلّم</span>':`<span class="pill ${d<0?'red':d<=1?'amber':'navy'}">${leftLabel(d)}</span>`}</div>
   <div class="m">وعد التسليم: <b>${o.due?fmt(o.due):'بدون موعد'}</b> · استلام من ${o.pickup==='shop'?'المحل':'البيت'} · ${fmt(o.created)}</div>
-  <h3>الجلاليب</h3>${o.items.map((i,x)=>{const w=worker(i.worker);return `<div class="oc"><div class="h"><b>${x+1}. ${esc(iname(i).slice(0,60))}</b><span class="pill ${i.stage===4?'':i.stage?'amber':'gray'}">${STAGES[i.stage]}</span></div><div class="m">${i.cost==='full'?'كلفة':'نص كلفة'} · ${i.fabric==='client'?'قماش العميل':'قماش المحل '+i.meters+' م'} · خياطة ${money(i.fee)}${w?`<br>عند ${esc(w.name)} من ${fmt(i.since)}`:''}${measLine(i.m)?`<br>📏 ${measLine(i.m)}`:''}</div></div>`}).join('')}
-  <div class="card" style="margin-top:8px"><div class="row sp"><span>باقي خياطة</span><b>${money(remTail(o))}</b></div><div class="row sp"><span>باقي قماش</span><b>${money(remFabric(o))}</b></div></div>
-  ${!o.delivered?`<label class="l">دفعة جديدة (خياطة)</label><div class="row"><input type="number" id="pay" placeholder="المبلغ" style="flex:1"><button class="btn navy" onclick="addPay(${o.no})">تسجيل دفعة</button></div>`:''}
+  <h3>الجلاليب</h3>${o.items.map((i,x)=>{const w=worker(i.worker);return `<div class="oc"><div class="h"><b>${x+1}. ${esc(iname(i).slice(0,60))}</b><span class="pill ${i.stage===4?'':i.stage?'amber':'gray'}">${STAGES[i.stage]}</span></div><div class="m">${w?`عند ${esc(w.name)} من ${fmt(i.since)}`:''}${measLine(i.m)?`<br>📏 ${measLine(i.m)}`:''}</div></div>`}).join('')}
+  <div class="card" style="margin-top:8px"><div class="row sp"><span>Total</span><b>${money(oTotal(o))}</b></div><div class="row sp"><span>Paid</span><b>${money(oPaid(o))}</b></div><div class="row sp"><span>Remaining</span><b>${money(oRem(o))}</b></div><div class="row sp"><span>Due</span><b style="color:${oDue(o)?'var(--red)':'inherit'}">${money(oDue(o))}</b></div>${!o.delivered?`<button class="btn ghost sm" style="margin-top:8px" onclick="editMoney(${o.no})">تعديل Total / Paid</button>`:''}</div>
+  ${!o.delivered?`<label class="l">Paid — دفعة جديدة</label><div class="row"><input type="number" id="pay" placeholder="المبلغ" style="flex:1"><button class="btn navy" onclick="addPay(${o.no})">تسجيل دفعة</button></div>`:''}
   <div class="row" style="margin-top:12px">
    ${!o.delivered?`<button class="btn" onclick="deliver(${o.no})">تسليم وقبض الباقي</button>`:''}
    ${!o.delivered?`<button class="btn ghost" onclick="calOrder(${o.no})">📅 أضف للتقويم</button>`:''}
@@ -524,11 +536,13 @@ function openOrder(no){
    ${isOwner()?`<button class="btn red" onclick="delOrder(${o.no})">حذف</button>`:''}
    <button class="btn ghost" onclick="closeModal()">إغلاق</button></div>`);
 }
-function addPay(no){const v=num($('#pay').value);if(!v)return;const o=order(no);o.adv=num(o.adv)+v;save();toast('اتسجلت الدفعة');openOrder(no);render()}
+function addPay(no){const v=num($('#pay').value);if(!v)return;const o=order(no);if(o.total==null)o.total=oTotal(o);o.paid=oPaid(o)+v;save();toast('اتسجلت الدفعة');openOrder(no);render()}
+function editMoney(no){const o=order(no);modal(`<h2>حساب طلب ${no}</h2><label class="l">Total</label><input type="number" id="et" value="${oTotal(o)}"><label class="l">Paid</label><input type="number" id="ep" value="${oPaid(o)}"><div class="row" style="margin-top:12px"><button class="btn" onclick="saveMoney(${no})">حفظ</button><button class="btn ghost" onclick="openOrder(${no})">رجوع</button></div>`)}
+function saveMoney(no){const o=order(no);o.total=num($('#et').value);o.paid=num($('#ep').value);save();openOrder(no);render()}
 function deliver(no){
   const o=order(no);
   if(!isReady(o)&&!confirm('فيه قطع لسه مش جاهزة. تسلّم برضه؟'))return;
-  o.items.forEach(i=>i.stage=4);o.adv=o.items.reduce((s,i)=>s+num(i.fee),0);o.fp=fabricTotal(o);o.delivered=true;o.deliveredAt=today();save();closeModal();toast('اتسلّم الطلب ✅');render();
+  o.items.forEach(i=>i.stage=4);o.total=oTotal(o);o.paid=o.total;o.delivered=true;o.deliveredAt=today();save();closeModal();toast('اتسلّم الطلب ✅');render();
 }
 function changeDue(no){const v=prompt?null:null;modal(`<h2>تغيير موعد طلب ${no}</h2><input type="date" id="nd" value="${order(no).due}" min="${today()}"><div class="row" style="margin-top:12px"><button class="btn" onclick="saveDue(${no})">حفظ</button><button class="btn ghost" onclick="openOrder(${no})">رجوع</button></div>`)}
 function saveDue(no){const v=$('#nd').value;if(!v)return;const o=order(no);o.due=v;Object.keys(S.log).filter(k=>k.startsWith(no+':')).forEach(k=>delete S.log[k]);save();tickReminders();closeModal();render()}
@@ -554,7 +568,7 @@ function settleW(id){
 function saveSettings(){
   const r=$('#rm').value.split(/[,،\s]+/).map(Number).filter(n=>n>0&&n<=60);
   if(!r.length){toast('اكتب يوم تنبيه واحد على الأقل');return}
-  Object.assign(S.settings,{remind:[...new Set(r)],hour:Math.min(23,Math.max(0,num($('#hr').value)||9)),limit:num($('#lim').value)||3,meter:num($('#mt').value)||0,pinOwner:$('#po').value||'1234',pinAsst:$('#pa').value||'0000'});
+  Object.assign(S.settings,{remind:[...new Set(r)],hour:Math.min(23,Math.max(0,num($('#hr').value)||9)),limit:num($('#lim').value)||3,pinOwner:$('#po').value||'1234',pinAsst:$('#pa').value||'0000'});
   save();toast('اتحفظت الإعدادات ✅');render();
 }
 function addWorker(){const n=$('#wn').value.trim();if(!n)return;S.workers.push({id:S.nextId++,name:n,role:$('#wr').value,rate:num($('#wp').value)});save();render()}
