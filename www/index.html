@@ -373,18 +373,20 @@ prod(){
   <div class="card"><h2>رجع خلاص (آخر ${rec.length})</h2>${rec.map(r=>`<div class="m">طلب ${r.no} — ${esc((worker(r.wid)||{}).name||'')} — ${fmt(r.date)} — ${money(r.amt)}</div>`).join('')||'<div class="sub">لسه.</div>'}</div>`;
 },
 settle(){
-  const ops=openOrders().slice().sort((x,y)=>oDue(y)-oDue(x)||(x.due||'9999').localeCompare(y.due||'9999'));
+  const ops=openOrders();
   const sum=f=>ops.reduce((s,o)=>s+f(o),0);
+  let cl=S.clients.map(c=>({c,a:cAcct(c)})).filter(x=>x.a.os.length);
+  if(afilter==='owe')cl=cl.filter(x=>x.a.R>0);
+  cl.sort((x,y)=>y.a.D-x.a.D||y.a.R-x.a.R);
   const by={};S.work.filter(w=>!w.paid).forEach(w=>{(by[w.wid]=by[w.wid]||[]).push(w)});
   const ids=Object.keys(by);
-  return `<div class="card"><h2>🧮 الحسابات</h2><div class="sub">كل الطلبات المفتوحة. Due بيتحسب لوحده: هو Remaining للطلب اللي موعد تسليمه جه أو عدّى.</div>
-   <div class="grid2" style="margin:12px 0 0">${[['Total',sum(oTotal),''],['Paid',sum(oPaid),''],['Remaining',sum(oRem),''],['Due',sum(oDue),'var(--red)']].map(([l,v,c])=>`<div class="card" style="margin:0"><small class="sub">${l}</small><b style="display:block;font-size:20px;color:${c||'inherit'}">${money(v)}</b></div>`).join('')}</div>
-   <button class="btn ghost wide" style="margin-top:10px" onclick="calc()">🧮 افتح الحاسبة</button></div>
-  <div class="card"><h2>حساب كل طلب</h2>${ops.length?ops.map(o=>`<div class="oc ${oDue(o)?'bad':''}" onclick="openOrder(${o.no})" style="cursor:pointer"><div class="h"><b>طلب ${o.no}</b><span class="sub">${esc(client(o.cid).name)}</span></div>
-   <div class="row sp"><span>Total</span><b>${money(oTotal(o))}</b></div><div class="row sp"><span>Paid</span><b>${money(oPaid(o))}</b></div><div class="row sp"><span>Remaining</span><b>${money(oRem(o))}</b></div><div class="row sp"><span>Due</span><b style="color:${oDue(o)?'var(--red)':'inherit'}">${money(oDue(o))}</b></div></div>`).join(''):'<div class="sub">مفيش طلبات مفتوحة.</div>'}</div>
-  <div class="card"><h2>تصفية العمال — ${fmt(today())}</h2><div class="sub">مستحقات الصنايعية المفتوحة، اللي فات ومعملتلوش تصفية بيظهر ومش بيضيع.</div></div>
-  ${ids.length?ids.map(id=>{const w=worker(+id),tot=by[id].reduce((s,x)=>s+x.amt,0);return `<div class="oc"><div class="h"><b>${esc(w.name)}</b><span>${by[id].length} قطعة — Due <b>${money(tot)}</b></span></div>
-   <div class="row"><input type="number" id="pd${id}" placeholder="المدفوع فعليًا" value="${tot}" style="flex:1"><button class="btn navy" onclick="settleW(${id})">تأكيد التصفية</button></div></div>`}).join(''):'<div class="card sub">مفيش مستحقات مفتوحة ✅</div>'}`;
+  return `<div class="card"><h2>🧮 الحسابات</h2>
+   <div class="grid2" style="margin:0">${[['Total',sum(oTotal),''],['Paid',sum(oPaid),''],['Remaining',sum(oRem),'var(--red)'],['Due',sum(oDue),'var(--red)']].map(([l,v,c])=>`<div class="card" style="margin:0"><small class="sub">${l}</small><b style="display:block;font-size:20px;color:${c||'inherit'}">${money(v)}</b></div>`).join('')}</div>
+   <div class="seg" style="margin-top:12px"><button class="${afilter==='owe'?'on':''}" onclick="afilter='owe';render()">عليهم فلوس</button><button class="${afilter==='all'?'on':''}" onclick="afilter='all';render()">كل العملاء</button></div></div>
+  ${cl.length?cl.map(({c,a})=>`<div class="oc ${a.D?'bad':a.R?'warn':''}"><div class="h"><b>${esc(c.name)}</b><span class="sub">${esc(c.phone)}</span></div>${acctLine(a)}${a.R>0?payBox(c):'<div class="sub" style="margin-top:6px">✅ خالص</div>'}</div>`).join(''):'<div class="card sub">مفيش عملاء عليهم فلوس ✅</div>'}
+  <details class="card"><summary style="cursor:pointer;font-weight:800">تصفية العمال (${ids.length})</summary>
+  ${ids.length?ids.map(id=>{const w=worker(+id),tot=by[id].reduce((s,x)=>s+x.amt,0);return `<div class="oc" style="margin-top:10px"><div class="h"><b>${esc(w.name)}</b><span>${by[id].length} قطعة — Due <b>${money(tot)}</b></span></div>
+   <div class="row"><input type="number" id="pd${id}" placeholder="المدفوع فعليًا" value="${tot}" style="flex:1"><button class="btn navy" onclick="settleW(${id})">تأكيد التصفية</button></div></div>`}).join(''):'<div class="sub" style="margin-top:8px">مفيش مستحقات مفتوحة ✅</div>'}</details>`;
 },
 settings(){
   if(!isOwner())return `<div class="card"><h2>الإعدادات</h2><div class="sub">شاشات الإعدادات والأسعار والنسخ الاحتياطي للمالك بس. انت داخل كمشغّل.</div><button class="btn red wide" style="margin-top:10px" onclick="logout()">تسجيل الخروج</button></div>`;
@@ -416,11 +418,37 @@ function orderCard(o){
    <button class="btn" style="margin-top:8px" onclick="openOrder(${o.no})">فتح الطلب</button></div>`;
 }
 function newFor(id){D=newDraft();D.cid=id;D.cur.m={...(client(id).m||{})};tab='new';render();window.scrollTo(0,0)}
+let afilter='owe';
+function cAcct(c){const os=S.orders.filter(o=>o.cid===c.id&&!o.delivered);return{os,T:os.reduce((s,o)=>s+oTotal(o),0),P:os.reduce((s,o)=>s+oPaid(o),0),R:os.reduce((s,o)=>s+oRem(o),0),D:os.reduce((s,o)=>s+oDue(o),0)}}
+function acctLine(a){return `<div class="row sp"><span>Total</span><b>${money(a.T)}</b></div><div class="row sp"><span>Paid</span><b>${money(a.P)}</b></div><div class="row sp"><span>Remaining</span><b style="color:${a.R?'var(--red)':'var(--green2)'}">${money(a.R)}</b></div>${a.D?`<div class="row sp"><span>Due</span><b style="color:var(--red)">${money(a.D)}</b></div>`:''}`}
+function payBox(c){
+  const ps=(S.pays||[]).filter(p=>p.cid===c.id).slice(-3).reverse();
+  return `<div class="row" style="margin-top:8px"><input type="number" inputmode="numeric" id="pc${c.id}" placeholder="دفع كام تاني؟" style="flex:1"><button class="btn navy" onclick="payClient(${c.id})">+ دفعة</button></div>${ps.length?`<div class="m" style="margin-top:6px">آخر دفعات: ${ps.map(p=>`${money(p.amt)} (${fmt(p.date)})`).join(' · ')}</div>`:''}`;
+}
+function payClient(cid){
+  const inp=$('#pc'+cid),v=num(inp&&inp.value);
+  if(!v){toast('اكتب المبلغ اللي دفعه');return}
+  const os=S.orders.filter(o=>o.cid===cid&&!o.delivered&&oRem(o)>0).sort((x,y)=>x.created.localeCompare(y.created)||x.no-y.no);
+  if(!os.length){toast('العميل ده مفيش عليه فلوس');return}
+  let left=v;
+  os.forEach(o=>{if(left<=0)return;const x=Math.min(left,oRem(o));if(o.total==null)o.total=oTotal(o);o.paid=oPaid(o)+x;left-=x});
+  (S.pays=S.pays||[]).push({cid,date:today(),amt:v-left});
+  save();toast(left>0?`اتسجل ${money(v-left)} — الزيادة ${money(left)} مش عليها حساب`:`✅ اتسجلت دفعة ${money(v)}`);
+  render();
+  if(tab==='home'&&window.__hq){const q=$('#hq');if(q){q.value=window.__hq;$('#hres').innerHTML=homeRes(window.__hq)}}
+}
 function homeRes(q){
-  q=(q||'').trim();if(!q)return '';
-  window.__hq=q;
-  const m=S.clients.filter(c=>c.name.includes(q)||c.phone.includes(q)).slice(0,6);
-  return m.map(c=>{const n=S.orders.filter(o=>o.cid===c.id).length;return `<div class="oc" style="margin:10px 0 0"><div class="h" onclick="clientForm(${c.id})" style="cursor:pointer"><b>${esc(c.name)}</b><span class="pill navy">${n} طلب</span></div><div class="m">${esc(c.phone)||'بدون رقم'}</div><div class="row" style="margin-top:6px"><button class="btn sm" onclick="newFor(${c.id})">+ طلب جديد</button><button class="btn ghost sm" onclick="clientForm(${c.id})">ملف العميل</button></div></div>`}).join('')+(m.length?'':'<div class="sub" style="margin:8px 0">مفيش عميل بالاسم ده.</div>')+`<button class="btn ghost wide" style="margin-top:10px" onclick="clientForm();setTimeout(()=>{$('#cn').value=window.__hq},0)">+ عميل جديد "${esc(q)}"</button>`;
+  q=(q||'').trim();window.__hq=q;if(!q)return '';
+  const m=S.clients.filter(c=>c.name.includes(q)||c.phone.includes(q)).slice(0,4);
+  return m.map(c=>{
+    const a=cAcct(c),all=S.orders.filter(o=>o.cid===c.id).sort((x,y)=>y.no-x.no).slice(0,5),ml=measLine(c.m);
+    return `<div class="oc" style="margin:10px 0 0"><div class="h"><b>${esc(c.name)}</b><span class="sub">${esc(c.phone)||'بدون رقم'}</span></div>
+     <h3 style="margin:0 0 6px">الحساب</h3>${acctLine(a)}${a.os.length?payBox(c):''}
+     <h3>📏 المقاسات</h3><div class="m">${ml||'مفيش مقاسات محفوظة'}</div>${c.note?`<div class="m">📝 ${esc(c.note)}</div>`:''}
+     <h3>الطلبات</h3>${all.length?all.map(o=>`<div class="al blue" onclick="openOrder(${o.no})"><span>طلب ${o.no}${o.due?' — '+fmt(o.due):''}<br><small>${esc(noteTxt(o).slice(0,40))}</small></span><span>${o.delivered?'اتسلّم':leftLabel(daysLeft(o))}</span></div>`).join(''):'<div class="sub">لسه مفيش طلبات.</div>'}
+     <div class="row" style="margin-top:8px"><button class="btn sm" onclick="newFor(${c.id})">+ طلب جديد</button><button class="btn ghost sm" onclick="clientForm(${c.id})">تعديل الملف</button></div></div>`}).join('')
+   +(m.length?'':'<div class="sub" style="margin:8px 0">مفيش عميل بالاسم ده.</div>')
+   +`<button class="btn ghost wide" style="margin-top:10px" onclick="clientForm();setTimeout(()=>{$('#cn').value=window.__hq},0)">+ عميل جديد "${esc(q)}"</button>`;
 }
 function clientList(){
   const l=S.clients.filter(c=>!cq||c.name.includes(cq)||c.phone.includes(cq));
