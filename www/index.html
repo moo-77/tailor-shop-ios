@@ -25,6 +25,7 @@ button,input,select,textarea{font-family:inherit;font-size:16px}
 <body>
 <style>
 header{background:linear-gradient(135deg,#0b2a63,#123a85);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 16px 14px;display:flex;gap:12px;align-items:center;position:sticky;top:0;z-index:20;box-shadow:0 4px 14px #0b2a6355}
+header{flex-wrap:wrap}
 header .logo{width:52px;height:52px;border-radius:12px;flex:none}
 header .t{flex:1;min-width:0}
 header h1{font-size:20px;margin:0;line-height:1.3}
@@ -278,9 +279,8 @@ function render(){
   $('#app').innerHTML=`
   <header><img class="logo" alt="" src="data:image/svg+xml,${encodeURIComponent(logoSvg())}">
     <div class="t"><h1>محل معلم حسين المليجي</h1><small>بيشتغل دلوقتي: ${isOwner()?'المالك':'مساعد المحل (المشغّل)'}</small></div>
-    <button class="hbtn" onclick="logout()">تسجيل الخروج</button></header>
+    <button class="hbtn" onclick="calc()" aria-label="حاسبة">🧮 حاسبة</button><button class="hbtn" onclick="logout()">خروج</button></header>
   <div class="wrap">${views[tab]()}</div>
-  <button class="fab" onclick="calc()">حاسبة</button>
   <nav>${[['home','الرئيسية'],['clients','العملاء'],['new','طلب جديد'],['orders','الطلبات'],['prod','الإنتاج'],['settle','الحسابات'],['settings','الإعدادات']].map(([k,l])=>`<button class="${tab===k?'on':''}" onclick="go('${k}')">${l}${k==='home'&&nAl?` <span class="pill red" style="padding:1px 7px">${nAl}</span>`:''}</button>`).join('')}</nav>`;
 }
 function go(t){tab=t;if(t==='new'&&!D)D=newDraft();render();window.scrollTo(0,0)}
@@ -317,6 +317,8 @@ home(){
   return `
   <div class="card hero"><h2>أهلاً بيك في دكانك يا ${isOwner()?'معلم':'مساعد المحل'}</h2><div style="opacity:.85">شغل النهاردة ${fmt(today())} — كل حاجة من مكان واحد</div>
   <div class="stats"><div class="stat"><b>${ops.length}</b><span>طلب مفتوح</span></div><div class="stat"><b>${newToday}</b><span>جديد النهاردة</span></div><div class="stat"><b>${outs}</b><span>عهدة بره</span></div><div class="stat"><b>${al.length+pa.length}</b><span>تنبيه</span></div></div></div>
+  <div class="card"><input type="text" id="hq" placeholder="🔍 ابحث عن عميل بالاسم أو التليفون" oninput="$('#hres').innerHTML=homeRes(this.value)"><div id="hres"></div>
+   <button class="btn wide" style="margin-top:10px" onclick="clientForm()">+ عميل جديد</button></div>
   <button class="big" onclick="go('new')"><div><b>طلب جديد</b><span>عميل + جلاليب + قماش + وعد تسليم</span></div><i>+</i></button>
   <div class="grid2">
    <button class="tile" onclick="go('clients')"><span class="ic">👥</span><b>العملاء</b><span>بحث ومقاسات وملف العميل</span></button>
@@ -413,6 +415,13 @@ function orderCard(o){
    <div class="m">الاستلام: ${fmt(o.created)} من ${o.pickup==='shop'?'المحل':'البيت'} · وعد التسليم: ${o.due?fmt(o.due):'بدون موعد'}<br>Total: ${money(oTotal(o))} · Remaining: ${money(oRem(o))}${oDue(o)?` · <b style="color:var(--red)">Due: ${money(oDue(o))}</b>`:''}${isReady(o)&&!o.delivered?' · <b style="color:var(--green2)">جاهز</b>':''}</div>
    <button class="btn" style="margin-top:8px" onclick="openOrder(${o.no})">فتح الطلب</button></div>`;
 }
+function newFor(id){D=newDraft();D.cid=id;D.cur.m={...(client(id).m||{})};tab='new';render();window.scrollTo(0,0)}
+function homeRes(q){
+  q=(q||'').trim();if(!q)return '';
+  window.__hq=q;
+  const m=S.clients.filter(c=>c.name.includes(q)||c.phone.includes(q)).slice(0,6);
+  return m.map(c=>{const n=S.orders.filter(o=>o.cid===c.id).length;return `<div class="oc" style="margin:10px 0 0"><div class="h" onclick="clientForm(${c.id})" style="cursor:pointer"><b>${esc(c.name)}</b><span class="pill navy">${n} طلب</span></div><div class="m">${esc(c.phone)||'بدون رقم'}</div><div class="row" style="margin-top:6px"><button class="btn sm" onclick="newFor(${c.id})">+ طلب جديد</button><button class="btn ghost sm" onclick="clientForm(${c.id})">ملف العميل</button></div></div>`}).join('')+(m.length?'':'<div class="sub" style="margin:8px 0">مفيش عميل بالاسم ده.</div>')+`<button class="btn ghost wide" style="margin-top:10px" onclick="clientForm();setTimeout(()=>{$('#cn').value=window.__hq},0)">+ عميل جديد "${esc(q)}"</button>`;
+}
 function clientList(){
   const l=S.clients.filter(c=>!cq||c.name.includes(cq)||c.phone.includes(cq));
   return l.map(c=>{const n=S.orders.filter(o=>o.cid===c.id).length;return `<div class="oc" onclick="clientForm(${c.id})" style="cursor:pointer"><div class="h"><b>${esc(c.name)}</b><span class="pill navy">${n} طلب</span></div><div class="m">${esc(c.phone)||'بدون رقم'}${c.m&&Object.keys(c.m).length?' · 📏 مقاسات محفوظة':''}</div></div>`}).join('')||'<div class="card sub">مفيش عملاء بالاسم ده.</div>';
@@ -427,7 +436,7 @@ function clientForm(id,after){
    <label class="l">رقم التليفون</label><input type="tel" id="cp" value="${esc(c.phone)}" inputmode="tel">
    <label class="l">المقاسات (بالسنتيمتر)</label><div class="mg">${MEAS.map(([k,l])=>`<div><small>${l}</small><input type="number" inputmode="decimal" id="m_${k}" value="${esc((c.m||{})[k])}"></div>`).join('')}</div>
    <label class="l">ملاحظات</label><textarea id="cnote" rows="2">${esc(c.note)}</textarea>
-   <div class="row" style="margin-top:12px"><button class="btn" onclick="saveClient(${id||0},${after?1:0})">حفظ</button><button class="btn ghost" onclick="closeModal()">إغلاق</button></div>
+   <div class="row" style="margin-top:12px"><button class="btn" onclick="saveClient(${id||0},${after?1:0})">حفظ</button><button class="btn ghost" onclick="closeModal()">إغلاق</button>${id?`<button class="btn navy" onclick="closeModal();newFor(${id})">+ طلب جديد</button>`:''}</div>
    ${hist.length?`<h3>طلبات العميل</h3>${hist.map(o=>`<div class="al blue" onclick="openOrder(${o.no})"><span>طلب ${o.no} — ${fmt(o.due)}</span><span>${o.delivered?'اتسلّم':leftLabel(daysLeft(o))}</span></div>`).join('')}`:''}`);
 }
 function saveClient(id,after){
